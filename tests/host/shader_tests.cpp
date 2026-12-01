@@ -416,6 +416,20 @@ TEST(shader_instance_id_excludes_base_instance) {
     CHECK(msl.find("[[base_instance]]") != std::string::npos);
 }
 
+TEST(shader_reserved_words_only_in_active_code) {
+    // GLSL reserved words are errors where the preprocessor keeps them, and
+    // fine in branches it drops: the Second Life viewer's FXAA 3.11 (HLSL,
+    // Xbox 360 asm) and FidelityFX CAS (C under A_CPU) carry them under #if.
+    CHECK(compile(Stage::Fragment, "#version 410 core\nout vec4 o;\n#define FXAA_360 0\n"
+                                   "#if (FXAA_360 == 1)\nhalf4 f() { asm { tfetch2D }; }\n#endif\n"
+                                   "#ifdef A_CPU\ntypedef unsigned long AU1; static union { int i; } u;\n#endif\n"
+                                   "void main() { o = vec4(1.0); }\n").ok);
+    CompileResult active = compile(Stage::Fragment, "#version 410 core\nout vec4 o;\n#define USE_HALF 1\n"
+                                                    "#if USE_HALF\nhalf h;\n#endif\nvoid main() { o = vec4(1.0); }\n");
+    CHECK(!active.ok);
+    CHECK(active.log.find("'half' : Reserved word") != std::string::npos);
+}
+
 TEST(shader_explicit_attrib_location_beats_binding) {
     // layout(location) wins over glBindAttribLocation, and stays reserved.
     LinkInput in;

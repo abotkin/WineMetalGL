@@ -2047,6 +2047,29 @@ CompileResult compile(Stage stage, const std::string& source) {
 
 namespace {
 
+// The source as the preprocessor leaves it, for checkReservedWords: GL drivers
+// and glslang reject reserved words only in code the preprocessor keeps, and
+// shaders carry other languages' code under #if (FXAA 3.11's HLSL and Xbox
+// 360 branches, FidelityFX's A_CPU C code). Line numbers are kept (glslang
+// emits a newline for every line it drops). The source unchanged if it does
+// not preprocess.
+std::string activeSource(Stage stage, const std::string& source) {
+    const EShLanguage lang = language(stage);
+    glslang::TShader pre(lang);
+    const char* text = source.c_str();
+    pre.setStrings(&text, 1);
+    pre.setPreamble(kPreamble);
+    pre.setEnvInput(glslang::EShSourceGlsl, lang, glslang::EShClientNone, 0);
+    pre.setEnvClient(glslang::EShClientNone, glslang::EShTargetClientVersion(0));
+    pre.setEnvTarget(glslang::EShTargetNone, glslang::EShTargetLanguageVersion(0));
+    std::string preprocessed;
+    glslang::TShader::ForbidIncluder includer;
+    if (!pre.preprocess(resources(), 110, ENoProfile, false, false,
+                        static_cast<EShMessages>(EShMsgOnlyPreprocessor | EShMsgRelaxedErrors), &preprocessed, includer))
+        return source;
+    return preprocessed;
+}
+
 CompileResult compileUncached(Stage stage, const std::string& original) {
     initGlslang();
     CompileResult result;
@@ -2096,7 +2119,7 @@ CompileResult compileUncached(Stage stage, const std::string& original) {
         }
     }
     if (result.ok) {
-        const std::string reserved = checkReservedWords(source);
+        const std::string reserved = checkReservedWords(activeSource(stage, source));
         if (!reserved.empty()) {
             result.ok = false;
             result.log += reserved;
@@ -2392,7 +2415,7 @@ EsCompileResult compileEsUncached(Stage stage, const std::string& source) {
             // locations, reserved words.
             std::string errors = checkBlockBindings(shader);
             if (errors.empty()) errors = checkInterfaceLocations(shader, stage);
-            if (errors.empty()) errors = checkReservedWords(source);
+            if (errors.empty()) errors = checkReservedWords(activeSource(stage, source));
             if (!errors.empty()) {
                 result.ok = false;
                 result.log += errors;
