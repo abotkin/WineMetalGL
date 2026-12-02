@@ -416,6 +416,23 @@ TEST(shader_instance_id_excludes_base_instance) {
     CHECK(msl.find("[[base_instance]]") != std::string::npos);
 }
 
+TEST(shader_fragment_without_depth) {
+    const std::string msl = "struct main0_out\n{\n    float4 color [[color(0)]];\n    float gl_FragDepth [[depth(any)]];\n};\n\n"
+                            "fragment main0_out main0()\n{\n    main0_out out = {};\n    out.color = float4(1.0);\n"
+                            "    out.gl_FragDepth = 0.25;\n    f(out.gl_FragDepth);\n    return out;\n}\n";
+    const std::string variant = fragmentWithoutDepth(msl);
+    CHECK(variant.find("[[depth(") == std::string::npos);
+    CHECK(variant.find("out.gl_FragDepth") == std::string::npos);
+    CHECK(variant.find("wmgl_unused_depth = 0.25;") != std::string::npos);
+    CHECK(variant.find("f(wmgl_unused_depth);") != std::string::npos);
+    CHECK(variant.find("float wmgl_unused_depth = 0.0;") != std::string::npos);
+    CHECK(variant.find("out.color = float4(1.0);") != std::string::npos);
+    // Without a depth output: unchanged. Depth as the only output: no variant.
+    const std::string plain = "struct main0_out\n{\n    float4 color [[color(0)]];\n};\n";
+    CHECK(fragmentWithoutDepth(plain) == plain);
+    CHECK(fragmentWithoutDepth("struct main0_out\n{\n    float gl_FragDepth [[depth(any)]];\n};\n").empty());
+}
+
 TEST(shader_reserved_words_only_in_active_code) {
     // GLSL reserved words are errors where the preprocessor keeps them, and
     // fine in branches it drops: the Second Life viewer's FXAA 3.11 (HLSL,

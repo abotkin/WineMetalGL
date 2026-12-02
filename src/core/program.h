@@ -47,9 +47,11 @@ struct LinkedProgram {
     // (shader::fragmentWithCullDistances).
     // `borders`: the clamp-to-border emulation variant (shader::borderVariantId; 0: none).
     // `countInvocations`: FRAGMENT_SHADER_INVOCATIONS (shader::fragmentCountingInvocations).
+    // `dropDepth`: no depth attachment to write gl_FragDepth to
+    // (shader::fragmentWithoutDepth).
     id<MTLFunction> fragmentVariant(bool sampleMask, unsigned logicOp, const uint16_t colorFormats[8],
                                     bool sampleRate = false, bool ignoreSampleMask = false, unsigned cull = 0,
-                                    uint16_t borders = 0, bool countInvocations = false);
+                                    uint16_t borders = 0, bool countInvocations = false, bool dropDepth = false);
     // The vertex function (with rasterization, with or without [[point_size]],
     // or without rasterization) with clamp-to-border emulation variant `borders`.
     id<MTLFunction> vertexWithBorders(bool rasterization, bool pointSize, uint16_t borders);
@@ -58,6 +60,8 @@ struct LinkedProgram {
     id<MTLComputePipelineState> kernelWithBorders(const shader::StageOutput& output, int stage, uint16_t borders);
     // The fragment stage writes gl_SampleMask.
     bool writesSampleMask();
+    // The fragment stage writes gl_FragDepth (a [[depth]] output).
+    bool writesDepth() const { return (outputFlags() & kWritesDepth) != 0; }
     id<MTLFunction> fragmentSampleMask() { return fragmentVariant(true, 0, nullptr); }
     bool functionFailed(shader::Stage stage) const { return failed_[static_cast<int>(stage)]; }
     // Geometry shader emulation (link.geometry): the drawing vertex function
@@ -139,7 +143,7 @@ private:
     std::atomic<int> readsVertexId_{-1};
     // What the drawing vertex and fragment functions write, found once in
     // their MSL (draws ask on every call): kWrites* bits.
-    enum : int { kWritesViewport = 1, kWritesLayer = 2, kWritesSampleMask = 4, kCullShift = 4 };
+    enum : int { kWritesViewport = 1, kWritesLayer = 2, kWritesSampleMask = 4, kWritesDepth = 8, kCullShift = 4 };
     mutable std::atomic<int> outputFlags_{-1};
     int outputFlags() const;
     id<MTLFunction> functions_[shader::kStageCount] = {};

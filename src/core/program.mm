@@ -306,12 +306,15 @@ int LinkedProgram::outputFlags() const {
     if (pipeline) {
         const auto& fs = stageExecutable[static_cast<int>(shader::Stage::Fragment)];
         if (fs && fs->writesSampleMask()) flags |= kWritesSampleMask;
+        if (fs && fs->writesDepth()) flags |= kWritesDepth;
     } else {
         const shader::StageOutput& output = link.stages[static_cast<int>(shader::Stage::Fragment)];
         // A [[sample_mask]] member of the output (a parameter is gl_SampleMaskIn).
         const size_t structAt = output.present ? output.msl.find("struct main0_out\n{") : std::string::npos;
         const size_t mask = structAt == std::string::npos ? std::string::npos : output.msl.find("[[sample_mask]]", structAt);
         if (mask != std::string::npos && mask < output.msl.find("};", structAt)) flags |= kWritesSampleMask;
+        const size_t depth = structAt == std::string::npos ? std::string::npos : output.msl.find(" [[depth(", structAt);
+        if (depth != std::string::npos && depth < output.msl.find("};", structAt)) flags |= kWritesDepth;
     }
     outputFlags_.store(flags, std::memory_order_relaxed);
     return flags;
@@ -321,22 +324,23 @@ bool LinkedProgram::writesSampleMask() { return (outputFlags() & kWritesSampleMa
 
 id<MTLFunction> LinkedProgram::fragmentVariant(bool sampleMask, unsigned logicOp, const uint16_t colorFormats[8],
                                                bool sampleRate, bool ignoreSampleMask, unsigned cull, uint16_t borders,
-                                               bool countInvocations) {
+                                               bool countInvocations, bool dropDepth) {
     if (pipeline) {
         const auto& fs = stageExecutable[static_cast<int>(shader::Stage::Fragment)];
         return fs ? fs->fragmentVariant(sampleMask, logicOp, colorFormats, sampleRate, ignoreSampleMask, cull, borders,
-                                        countInvocations)
+                                        countInvocations, dropDepth)
                   : nil;
     }
     std::string key = std::string(sampleMask ? "m" : "-") + (sampleRate ? "s" : "-") + (ignoreSampleMask ? "i" : "-") +
-                      (countInvocations ? "n" : "-") + std::to_string(logicOp) + "c" + std::to_string(cull) + "b" +
-                      std::to_string(borders);
+                      (countInvocations ? "n" : "-") + (dropDepth ? "d" : "-") + std::to_string(logicOp) + "c" +
+                      std::to_string(cull) + "b" + std::to_string(borders);
     if (logicOp)
         for (int i = 0; i < 8; ++i) key += "/" + std::to_string(colorFormats[i]);
     std::lock_guard<std::mutex> lock(mutex_);
     if (auto it = fragmentVariants_.find(key); it != fragmentVariants_.end()) return it->second;
     const shader::StageOutput& output = link.stages[static_cast<int>(shader::Stage::Fragment)];
     std::string msl = output.present ? output.msl : std::string();
+    if (!msl.empty() && dropDepth) msl = shader::fragmentWithoutDepth(msl);
     if (!msl.empty() && borders) msl = shader::mslWithBorders(msl, shader::borderVariantDefinitions(borders));
     // Counted before the cull test is added, which then runs first: culled primitives have no fragments.
     if (!msl.empty() && countInvocations) msl = shader::fragmentCountingInvocations(msl);

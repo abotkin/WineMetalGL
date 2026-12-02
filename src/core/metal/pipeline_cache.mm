@@ -439,11 +439,15 @@ MTLRenderPipelineDescriptor* PipelineCache::describe(const PipelineKey& key, Lin
                              : !pointSizeAllowed  ? program.vertexWithoutPointSize(key.geometryPass)
                              : key.geometryPass   ? program.geometryPassthrough()
                                                   : program.function(shader::Stage::Vertex);
+    // gl_FragDepth with no depth attachment: GL drops the value, Metal
+    // refuses the pipeline (the Second Life viewer's final pass to an FBO
+    // without depth drew nothing, issue: black world).
+    const bool dropDepth = key.rasterization && !key.depthFormat && program.writesDepth();
     id<MTLFunction> fragment =
         key.sampleMask || key.logicOp || key.sampleShading || key.ignoreSampleMask || key.cull || key.borders[1] ||
-                key.countFragments
+                key.countFragments || dropDepth
             ? program.fragmentVariant(key.sampleMask, key.logicOp, key.colorFormats, key.sampleShading, key.ignoreSampleMask,
-                                      key.cull, key.borders[1], key.countFragments)
+                                      key.cull, key.borders[1], key.countFragments, dropDepth)
             : program.function(shader::Stage::Fragment);
     if (!vertex) return nil;
     MTLRenderPipelineDescriptor* desc = [MTLRenderPipelineDescriptor new];

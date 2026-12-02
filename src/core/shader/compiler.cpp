@@ -479,6 +479,40 @@ std::string fragmentIgnoringSampleMask(const std::string& msl) {
     return out;
 }
 
+std::string fragmentWithoutDepth(const std::string& msl) {
+    const std::string head = "struct main0_out\n{\n";
+    const size_t structAt = msl.find(head);
+    const size_t structEnd = structAt == std::string::npos ? std::string::npos : msl.find("};", structAt);
+    const size_t attribute = structAt == std::string::npos ? std::string::npos : msl.find(" [[depth(", structAt);
+    if (attribute == std::string::npos || attribute > structEnd) return msl;
+    const size_t lineStart = msl.rfind('\n', attribute) + 1;
+    const size_t lineEnd = msl.find('\n', attribute) + 1;
+    // The output struct keeps another member (colour, sample mask, stencil).
+    if (lineStart == structAt + head.size() && lineEnd == structEnd) return std::string();
+    const size_t nameStart = msl.rfind(' ', attribute - 1) + 1;
+    const std::string name = msl.substr(nameStart, attribute - nameStart);
+    const size_t typeStart = msl.find_first_not_of(" \t", lineStart);
+    const std::string type = msl.substr(typeStart, nameStart - 1 - typeStart);
+    std::string out = msl;
+    out.erase(lineStart, lineEnd - lineStart);
+    const std::string field = "out." + name, local = "wmgl_unused_depth";
+    for (size_t at = out.find(field); at != std::string::npos; at = out.find(field, at)) {
+        const bool startsWord = at == 0 || !(std::isalnum(static_cast<unsigned char>(out[at - 1])) || out[at - 1] == '_');
+        const size_t after = at + field.size();
+        const bool endsWord = after >= out.size() || !(std::isalnum(static_cast<unsigned char>(out[after])) || out[after] == '_');
+        if (startsWord && endsWord) {
+            out.replace(at, field.size(), local);
+            at += local.size();
+        } else {
+            at = after;
+        }
+    }
+    const size_t fn = out.find("fragment main0_out main0(");
+    if (fn == std::string::npos) return std::string();
+    out.insert(out.find('{', out.find(')', fn)) + 1, "\n    " + type + " " + local + " = 0.0;");
+    return out;
+}
+
 std::string fragmentWithCullDistances(const std::string& msl, int count) {
     if (count <= 0 || count > 8) return msl;
     std::string out = msl;

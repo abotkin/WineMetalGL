@@ -636,3 +636,46 @@ void main() { o = color; })";
     glDeleteProgram(p);
     CHECK_GL();
 }
+
+// gl_FragDepth written into a framebuffer without a depth attachment: GL
+// drops the depth and keeps the colour (the Second Life viewer's final pass,
+// whose world rendered black when Metal refused the pipeline). The same
+// program still writes depth into a framebuffer that has it.
+GPU_TEST(gpu_frag_depth_without_depth_attachment) {
+    GLuint tex = colorTexture(GL_RGBA8, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE);
+    GLuint fb = framebuffer(tex);
+    CHECK_EQ(glCheckFramebufferStatus(GL_FRAMEBUFFER), static_cast<GLenum>(GL_FRAMEBUFFER_COMPLETE));
+    GLuint p = gpu::program("#version 410 core\nlayout(location = 0) in vec2 pos;\n"
+                            "void main() { gl_Position = vec4(pos, 0.0, 1.0); }\n",
+                            "#version 410 core\nout vec4 color;\n"
+                            "void main() { color = vec4(0.0, 1.0, 0.0, 1.0); gl_FragDepth = 0.25; }\n");
+    GLuint vao = gpu::quad();
+    glViewport(0, 0, 16, 16);
+    glClearColor(1, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glUseProgram(p);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_ALWAYS);
+    glBindVertexArray(vao);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    const uint8_t green[4] = {0, 255, 0, 255};
+    CHECK(gpu::near(gpu::readRGBA8(8, 8, 1, 1).data(), green));
+    CHECK_GL();
+    // The default framebuffer has depth: the same program writes it there.
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, 16, 16);
+    glClearDepth(1.0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    CHECK(gpu::near(gpu::readRGBA8(8, 8, 1, 1).data(), green));
+    // ...and the depth it wrote.
+    float depth = 1.0f;
+    glReadPixels(8, 8, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
+    CHECK(std::fabs(depth - 0.25f) < 0.01f);
+    glDisable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDeleteProgram(p);
+    glDeleteFramebuffers(1, &fb);
+    glDeleteTextures(1, &tex);
+    CHECK_GL();
+}

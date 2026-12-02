@@ -501,6 +501,14 @@ std::string fragmentAtSampleRate(const std::string& msl);
 // too, so this variant writes all ones (empty if the stage writes no mask).
 std::string fragmentIgnoringSampleMask(const std::string& msl);
 
+// A fragment function drawing into a framebuffer without a depth attachment:
+// GL ignores gl_FragDepth there (the fragment's depth goes nowhere), while
+// Metal refuses a pipeline whose fragment function has a [[depth]] output
+// and no depth attachment. The variant writes the value into a local
+// instead. The MSL unchanged if it has no depth output; empty if the depth
+// is the only output (no output struct would remain).
+std::string fragmentWithoutDepth(const std::string& msl);
+
 // GL 4.5 cull distances (Metal has none): the fragment function discards
 // the fragments of primitives with one of the vertex stage's `count`
 // distances negative at every vertex (the [[user(wmgl_cullN)]] varyings,
