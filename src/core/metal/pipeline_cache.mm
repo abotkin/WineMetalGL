@@ -48,11 +48,15 @@ std::string fileSafe(const char* text) {
 // WineMetalGL build, GPU and macOS build (a compiled pipeline is only valid
 // for those). A pipeline the archive has is created without compiling.
 //
-// The archive loaded from disk is only read, by any thread; pipelines
-// compiled in this run are added on a serial queue to a second copy, which
-// is written back (all of it) shortly after. Both are read from disk off
-// the drawing thread: the first when a context is made (start()), the
-// second on the queue when the first pipeline is added.
+// The archives on disk are only read, by any thread: the file itself and
+// its parts (<file>.1, <file>.2 ...), each the pipelines of one earlier
+// run. Pipelines compiled in this run are added on a serial queue to a new,
+// empty archive, written shortly after as the next part. An archive opened
+// from a file is never added to: Metal's serializer crashes (SIGSEGV in
+// MTLMetalScriptBuilderImpl::initFromData) re-packing a large one with
+// additions (the Second Life viewer's 211 MB archive), and serializing one
+// that is unchanged moves its file. The files are read off the drawing
+// thread, when a context is made (start()).
 class PipelineArchive {
 public:
     static PipelineArchive& get() {
@@ -75,8 +79,8 @@ public:
             loadDone_.wait_for(lock, std::chrono::milliseconds(50),
                                [&] { return loadedReady_.load(std::memory_order_acquire); });
         }
-        if (loadedReady_.load(std::memory_order_acquire) && loaded_) {
-            desc.binaryArchives = @[ loaded_ ];
+        if (loadedReady_.load(std::memory_order_acquire) && loaded_.count) {
+            desc.binaryArchives = loaded_;
             id<MTLRenderPipelineState> state = [device newRenderPipelineStateWithDescriptor:desc
                                                                                     options:MTLPipelineOptionFailOnBinaryArchiveMiss
                                                                                  reflection:nil
@@ -116,7 +120,6 @@ private:
         const std::string mathSuffix = math && (math[0] == '0' || math[0] == '1') ? std::string("-math") + math[0] : "";
         path_ = dir + "/" + logProgramName() + "-" + version + mathSuffix + "-" + fileSafe(device.name.UTF8String) + "-" +
                 fileSafe(build) + ".metallib";
-        url_ = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path_.c_str()]];
         dir_ = dir;
         queue_ = dispatch_queue_create_with_target("winemetalgl.pipeline-archive", DISPATCH_QUEUE_SERIAL,
                                                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
@@ -125,15 +128,34 @@ private:
         // Read on a queue of its own (the archive queue may be saving).
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             @autoreleasepool {
-                struct stat st;
-                const bool exists = ::stat(path_.c_str(), &st) == 0 && st.st_size > 0;
-                id<MTLBinaryArchive> loaded = exists ? open(true) : nil;
-                if (exists && !loaded) ::unlink(path_.c_str());
-                full_ = loaded && st.st_size > kMaxBytes;
-                WMGL_INFO(Pipeline, "pipeline cache %s (%s)", path_.c_str(), loaded ? "loaded" : "new");
+                NSMutableArray<id<MTLBinaryArchive>>* loaded = [NSMutableArray array];
+                off_t bytes = 0;
+                int parts = 0;
+                for (int part = 0; part <= kMaxParts; ++part) {
+                    const std::string file = partPath(part);
+                    struct stat st;
+                    if (::stat(file.c_str(), &st) != 0 || st.st_size == 0) {
+                        if (part) break;  // parts are numbered without gaps
+                        continue;
+                    }
+                    id<MTLBinaryArchive> archive = open(file);
+                    if (!archive) {
+                        ::unlink(file.c_str());
+                        if (part) break;
+                        continue;
+                    }
+                    [loaded addObject:archive];
+                    bytes += st.st_size;
+                    parts = part;
+                }
+                nextPart_ = parts + 1;
+                full_ = bytes > kMaxBytes || nextPart_ > kMaxParts;
+                WMGL_INFO(Pipeline, "pipeline cache %s (%s, %lu files, %lld MB)", path_.c_str(),
+                          loaded.count ? "loaded" : "new", static_cast<unsigned long>(loaded.count),
+                          static_cast<long long>(bytes >> 20));
                 {
                     std::lock_guard<std::mutex> lock(loadMutex_);
-                    loaded_ = loaded;
+                    loaded_ = [loaded copy];
                     loadedReady_.store(true, std::memory_order_release);
                 }
                 loadDone_.notify_all();
@@ -145,14 +167,17 @@ private:
         std::atexit([] { get().finish(); });
     }
 
-    // The archive at path_, or (fromDisk false) a new one.
-    id<MTLBinaryArchive> open(bool fromDisk) {
+    // The file of part `part`: path_ itself for 0, else path_.<part>.
+    std::string partPath(int part) const { return part ? path_ + "." + std::to_string(part) : path_; }
+
+    // The archive in `file` (read only), or (an empty name) a new one.
+    id<MTLBinaryArchive> open(const std::string& file) {
         MTLBinaryArchiveDescriptor* d = [MTLBinaryArchiveDescriptor new];
-        if (fromDisk) d.url = url_;
+        if (!file.empty()) d.url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:file.c_str()]];
         NSError* error = nil;
         id<MTLBinaryArchive> archive = [Device::get().mtl() newBinaryArchiveWithDescriptor:d error:&error];
-        if (!archive && fromDisk)
-            WMGL_WARN(Pipeline, "pipeline cache %s unreadable (%s); starting a new one", path_.c_str(),
+        if (!archive && !file.empty())
+            WMGL_WARN(Pipeline, "pipeline cache %s unreadable (%s); removing it", file.c_str(),
                       error.localizedDescription.UTF8String);
         return archive;
     }
@@ -187,16 +212,18 @@ private:
         dispatch_async(queue_, ^{
             if (stopping_) return;
             @autoreleasepool {
-                // The copy written back: the file's contents, read here the first time.
+                // This run's pipelines: a new archive, written as the next part.
                 if (!writing_) {
-                    // After the read: a copy started before it would replace the file's pipelines.
+                    // After the read, which numbers the parts.
                     {
                         std::unique_lock<std::mutex> lock(loadMutex_);
                         loadDone_.wait(lock, [&] { return loadedReady_.load(std::memory_order_acquire); });
                     }
-                    writing_ = loaded_ ? open(true) : nil;
-                    if (!writing_) writing_ = open(false);
+                    if (full_) return;
+                    writing_ = open(std::string());
                     if (!writing_) return;
+                    // The first run writes the file itself; later runs the next part.
+                    target_ = partPath(loaded_.count ? nextPart_ : 0);
                 }
                 // Compiles the pipeline's functions for the archive (a second
                 // compile, off the drawing thread).
@@ -228,17 +255,17 @@ private:
         @autoreleasepool {
             saveScheduled_ = false;
             if (!unsaved_) return true;
-            const std::string temporary = path_ + "." + std::to_string(getpid()) + ".tmp";
+            const std::string temporary = target_ + "." + std::to_string(getpid()) + ".tmp";
             NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:temporary.c_str()]];
             NSError* error = nil;
-            if ([writing_ serializeToURL:url error:&error] && ::rename(temporary.c_str(), path_.c_str()) == 0) {
-                WMGL_INFO(Pipeline, "pipeline cache: saved %d new pipelines", unsaved_);
+            if ([writing_ serializeToURL:url error:&error] && ::rename(temporary.c_str(), target_.c_str()) == 0) {
+                WMGL_INFO(Pipeline, "pipeline cache: saved %d new pipelines to %s", unsaved_, target_.c_str());
                 unsaved_ = 0;
                 failures_ = 0;
                 struct stat st;
-                if (::stat(path_.c_str(), &st) == 0 && st.st_size > kMaxBytes) {
+                if (::stat(target_.c_str(), &st) == 0 && st.st_size > kMaxBytes) {
                     full_ = true;
-                    WMGL_INFO(Pipeline, "pipeline cache %s is full", path_.c_str());
+                    WMGL_INFO(Pipeline, "pipeline cache %s is full", target_.c_str());
                 }
                 return true;
             }
@@ -278,10 +305,13 @@ private:
     // Reading an archive takes about a second per 70 MB: past this size it
     // takes no more pipelines.
     static constexpr off_t kMaxBytes = off_t(256) << 20;
+    // Runs whose pipelines are kept (each part is read at start).
+    static constexpr int kMaxParts = 16;
     std::string path_, dir_;
-    NSURL* url_ = nil;
     bool enabled_ = false;
-    id<MTLBinaryArchive> loaded_ = nil;   // read only, any thread, once loadedReady_
+    NSArray<id<MTLBinaryArchive>>* loaded_ = nil;  // read only, any thread, once loadedReady_
+    int nextPart_ = 1;                              // the part this run writes, set with loaded_
+    std::string target_;                            // queue_ only: the file this run's archive goes to
     std::atomic<bool> loadedReady_{true};  // false while a read is under way
     std::mutex loadMutex_;
     std::condition_variable loadDone_;
