@@ -593,3 +593,38 @@ void main() {
     glDeleteTextures(3, tex);
     CHECK_GL();
 }
+
+// The Second Life viewer's reflection probes (LLCubeMapArray): a cube map
+// array of R11F_G11F_B10F (or RGB8) with every mip level given by
+// glTexImage3D (GL_RGBA, GL_UNSIGNED_BYTE, no data), then filled a layer at a
+// time from RGB bytes. Unsigned normalized data converts to float formats
+// (GL 4.6 section 8.4.4), so the upload is no error.
+GPU_TEST_VERSION(gpu_cube_map_array_rgb_bytes_into_float, 41) {
+    for (GLenum internal : {GLenum(GL_R11F_G11F_B10F), GLenum(GL_RGB8), GLenum(GL_RGBA16F)}) {
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, tex);
+        for (int level = 0, size = 128; size >= 1; ++level, size /= 2)
+            glTexImage3D(GL_TEXTURE_CUBE_MAP_ARRAY, level, static_cast<GLint>(internal), size, size, 2 * 6, 0, GL_RGBA,
+                         GL_UNSIGNED_BYTE, nullptr);
+        CHECK_GL();
+        std::vector<uint8_t> rgb(128 * 128 * 3);
+        for (size_t i = 0; i < rgb.size(); i += 3) {
+            rgb[i] = 255;
+            rgb[i + 1] = 128;
+            rgb[i + 2] = 0;
+        }
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        for (int layer = 0; layer < 12; ++layer)
+            glTexSubImage3D(GL_TEXTURE_CUBE_MAP_ARRAY, 0, 0, 0, layer, 128, 128, 1, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+        CHECK_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
+        // Read back as float: orange (1, 0.5, 0) within the format's precision.
+        std::vector<float> back(128 * 128 * 12 * 4);
+        glGetTexImage(GL_TEXTURE_CUBE_MAP_ARRAY, 0, GL_RGBA, GL_FLOAT, back.data());
+        CHECK_GL();
+        const float* p = &back[(5 * 128 * 128 + 64 * 128 + 64) * 4];
+        CHECK(std::fabs(p[0] - 1.0f) < 0.02f && std::fabs(p[1] - 128.0f / 255.0f) < 0.02f && std::fabs(p[2]) < 0.02f);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glDeleteTextures(1, &tex);
+    }
+}
