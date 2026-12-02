@@ -1,4 +1,5 @@
 #include "core/metal/queue.h"
+#include <TargetConditionals.h>
 
 #include <atomic>
 #include <chrono>
@@ -21,7 +22,9 @@ const char* commandBufferErrorName(NSInteger code) {
     case MTLCommandBufferErrorOutOfMemory: return "out of memory";
     case MTLCommandBufferErrorInvalidResource: return "invalid resource";
     case MTLCommandBufferErrorMemoryless: return "memoryless storage exhausted";
+#if TARGET_OS_OSX
     case MTLCommandBufferErrorDeviceRemoved: return "device removed";
+#endif
     case MTLCommandBufferErrorStackOverflow: return "stack overflow";
     default: return "error";
     }

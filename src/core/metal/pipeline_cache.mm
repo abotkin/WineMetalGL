@@ -1,4 +1,5 @@
 #include "core/metal/pipeline_cache.h"
+#include <TargetConditionals.h>
 
 #include <algorithm>
 #include <chrono>
@@ -98,6 +99,11 @@ public:
 
 private:
     PipelineArchive() {
+#if TARGET_OS_SIMULATOR
+        // The iOS Simulator's Metal cannot serialize binary archives (an
+        // assertion: "Target device architecture is nil").
+        return;
+#endif
         const char* v = std::getenv("WINEMETALGL_PIPELINE_CACHE");
         if (v && !std::strcmp(v, "0")) return;
         std::string dir;

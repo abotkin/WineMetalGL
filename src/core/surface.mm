@@ -1,6 +1,9 @@
 #include "core/surface.h"
+#include <TargetConditionals.h>
 
+#if WMGL_HAVE_METALFX
 #import <MetalFX/MetalFX.h>
+#endif
 #include <dlfcn.h>
 #include <mach/mach_time.h>
 
@@ -56,7 +59,12 @@ float windowUpscale() {
         }
         const float f = metalFxFactor(settings);
         if (f <= 1.0f) return 1.0f;
-        if (![MTLFXSpatialScalerDescriptor supportsDevice:Device::get().mtl()]) {
+#if WMGL_HAVE_METALFX
+        const bool metalFx = [MTLFXSpatialScalerDescriptor supportsDevice:Device::get().mtl()];
+#else
+        const bool metalFx = false;  // an SDK without MetalFX (the iOS Simulator's)
+#endif
+        if (!metalFx) {
             WMGL_WARN(Surface, "MetalFX spatial upscaling (x%.2f) is not supported on this device", f);
             return 1.0f;
         }
@@ -140,7 +148,9 @@ Surface::Surface(CAMetalLayer* layer, int format, int width, int height)
         layer_.pixelFormat = MTLPixelFormatBGRA8Unorm;
         layer_.framebufferOnly = YES;
         layer_.maximumDrawableCount = 3;
+#if TARGET_OS_OSX
         layer_.displaySyncEnabled = YES;
+#endif
     }
     if (layer_) upscale_ = windowUpscale();
     sizeDrawable();
@@ -259,7 +269,10 @@ void Surface::resize(int width, int height, CommandStream* stream) {
 
 void Surface::setSwapInterval(int interval) {
     interval_ = interval;
+#if TARGET_OS_OSX
     if (layer_) layer_.displaySyncEnabled = interval != 0;
+#endif
+    // iOS: CAMetalLayer always presents at display refresh.
 }
 
 id<MTLTexture> Surface::linearColor() {
@@ -380,12 +393,17 @@ id<MTLTexture> Surface::upscale(id<MTLCommandBuffer> commandBuffer, id<MTLTextur
     if (upscaleFailed_ || (outWidth == source.width && outHeight == source.height)) return source;
     // MetalFX only scales up.
     if (outWidth < source.width || outHeight < source.height) return source;
+#if WMGL_HAVE_METALFX
     static const bool supported = [MTLFXSpatialScalerDescriptor supportsDevice:Device::get().mtl()];
+#else
+    static const bool supported = false;  // an SDK without MetalFX (the iOS Simulator's)
+#endif
     if (!supported) {
         WMGL_WARN(Surface, "MetalFX spatial upscaling is not supported on this device; frames are stretched");
         upscaleFailed_ = true;
         return source;
     }
+#if WMGL_HAVE_METALFX
     id<MTLFXSpatialScaler> scaler = upscaler_;
     if (!scaler || scaler.inputWidth != source.width || scaler.inputHeight != source.height ||
         scaler.colorTextureFormat != source.pixelFormat || scaler.outputWidth != outWidth ||
@@ -428,6 +446,7 @@ id<MTLTexture> Surface::upscale(id<MTLCommandBuffer> commandBuffer, id<MTLTextur
     scaler.inputContentHeight = source.height;
     [scaler encodeToCommandBuffer:commandBuffer];
     return upscaled_;
+#endif
 }
 
 void Surface::ensurePresentPipeline() {

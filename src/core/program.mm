@@ -149,7 +149,10 @@ id<MTLFunction> compileFunctionUncached(const std::string& msl, const std::strin
         const char* v = std::getenv("WINEMETALGL_SAFE_MATH");
         return v && v[0] == '1' ? 1 : v && v[0] == '0' ? 0 : -1;
     }();
-    options.mathMode = mathSetting == 1 ? MTLMathModeSafe : MTLMathModeRelaxed;
+    // The iOS Simulator's Metal has no mathMode (it keeps fastMathEnabled's
+    // default there).
+    static const bool hasMathMode = [MTLCompileOptions instancesRespondToSelector:@selector(setMathMode:)];
+    if (hasMathMode) options.mathMode = mathSetting == 1 ? MTLMathModeSafe : MTLMathModeRelaxed;
     const char* const orderedPrefix = mathSetting < 0 ? "#pragma clang fp reassociate(off)\n" : "";
     // Positions are computed the same way in every vertex shader, declared
     // `invariant` or not: with relaxed math the
@@ -164,7 +167,8 @@ id<MTLFunction> compileFunctionUncached(const std::string& msl, const std::strin
         const char* v = std::getenv("WINEMETALGL_INVARIANCE");
         return !(v && v[0] == '0');
     }();
-    options.preserveInvariance = invarianceAlways || msl.find("invariant]]") != std::string::npos;
+    static const bool hasInvariance = [MTLCompileOptions instancesRespondToSelector:@selector(setPreserveInvariance:)];
+    if (hasInvariance) options.preserveInvariance = invarianceAlways || msl.find("invariant]]") != std::string::npos;
     NSError* error = nil;
     id<MTLLibrary> library = [Device::get().mtl() newLibraryWithSource:[NSString stringWithUTF8String:(orderedPrefix + msl).c_str()]
                                                                options:options

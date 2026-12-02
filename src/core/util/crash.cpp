@@ -4,8 +4,11 @@
 #include <execinfo.h>
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
+#include <TargetConditionals.h>
 #include <mach/mach.h>
+#if TARGET_OS_OSX
 #include <mach/mach_vm.h>
+#endif
 #include <pthread.h>
 #include <signal.h>
 #include <sys/ucontext.h>
@@ -165,6 +168,32 @@ void describe(Text& t, uintptr_t address) {
     if (info.dli_sname) t.add(" (").add(info.dli_sname).add("+").hex(address - reinterpret_cast<uintptr_t>(info.dli_saddr)).add(")");
 }
 
+// The mapped region at or after `at`: its start, size and protections
+// (mach_vm_region on macOS; iOS has only vm_region_64). False if none.
+bool regionAt(uintptr_t at, uintptr_t& start, uintptr_t& size, vm_prot_t& protection, vm_prot_t& maxProtection) {
+    vm_region_basic_info_data_64_t region;
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t object = MACH_PORT_NULL;
+#if TARGET_OS_OSX
+    mach_vm_address_t address = at;
+    mach_vm_size_t length = 0;
+    if (mach_vm_region(mach_task_self(), &address, &length, VM_REGION_BASIC_INFO_64,
+                       reinterpret_cast<vm_region_info_t>(&region), &count, &object) != KERN_SUCCESS)
+        return false;
+#else
+    vm_address_t address = at;
+    vm_size_t length = 0;
+    if (vm_region_64(mach_task_self(), &address, &length, VM_REGION_BASIC_INFO_64,
+                     reinterpret_cast<vm_region_info_t>(&region), &count, &object) != KERN_SUCCESS)
+        return false;
+#endif
+    start = static_cast<uintptr_t>(address);
+    size = static_cast<uintptr_t>(length);
+    protection = region.protection;
+    maxProtection = region.max_protection;
+    return true;
+}
+
 // The interrupted code's frames, from its frame pointer: return addresses
 // read within the stack it ran on only. That is this thread's own stack, or
 // (Wine runs unix calls on a stack of its own) the mapped region holding sp.
@@ -173,17 +202,12 @@ int walkFrames(uintptr_t fp, uintptr_t sp, uintptr_t* frames, int max) {
     uintptr_t top = reinterpret_cast<uintptr_t>(pthread_get_stackaddr_np(self));
     uintptr_t bottom = top - pthread_get_stacksize_np(self);
     if (sp && (sp < bottom || sp >= top)) {
-        mach_vm_address_t address = sp;
-        mach_vm_size_t size = 0;
-        vm_region_basic_info_data_64_t region;
-        mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
-        mach_port_t object = MACH_PORT_NULL;
-        if (mach_vm_region(mach_task_self(), &address, &size, VM_REGION_BASIC_INFO_64,
-                           reinterpret_cast<vm_region_info_t>(&region), &count, &object) != KERN_SUCCESS ||
-            address > sp || !(region.protection & VM_PROT_READ))
+        uintptr_t address = 0, size = 0;
+        vm_prot_t protection = 0, maxProtection = 0;
+        if (!regionAt(sp, address, size, protection, maxProtection) || address > sp || !(protection & VM_PROT_READ))
             return 0;
-        bottom = static_cast<uintptr_t>(address);
-        top = static_cast<uintptr_t>(address + size);
+        bottom = address;
+        top = address + size;
     }
     int n = 0;
     while (n < max && fp >= bottom && fp + 2 * sizeof(uintptr_t) <= top && !(fp & (sizeof(uintptr_t) - 1))) {
@@ -223,16 +247,11 @@ bool wineMayResolve(int sig, const siginfo_t* info) {
     if ((sig != SIGSEGV && sig != SIGBUS) || !info) return false;
     const uintptr_t target = reinterpret_cast<uintptr_t>(info->si_addr);
     if (target < 0x10000) return false;  // the null page
-    mach_vm_address_t address = target;
-    mach_vm_size_t size = 0;
-    vm_region_basic_info_data_64_t region;
-    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
-    mach_port_t object = MACH_PORT_NULL;
-    if (mach_vm_region(mach_task_self(), &address, &size, VM_REGION_BASIC_INFO_64, reinterpret_cast<vm_region_info_t>(&region),
-                       &count, &object) != KERN_SUCCESS)
-        return false;
+    uintptr_t address = 0, size = 0;
+    vm_prot_t protection = 0, maxProtection = 0;
+    if (!regionAt(target, address, size, protection, maxProtection)) return false;
     if (address > target) return false;  // unmapped: the region found is the next one
-    return (region.protection & region.max_protection) != region.max_protection;
+    return (protection & maxProtection) != maxProtection;
 }
 
 // The report: to the log file (with the history) and, shorter, to stderr.

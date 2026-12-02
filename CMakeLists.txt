@@ -6,11 +6,27 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(NOT APPLE)
     message(FATAL_ERROR "WineMetalGL builds only on macOS.")
 endif()
+# iOS and iPadOS (CMAKE_SYSTEM_NAME iOS; CMAKE_OSX_SYSROOT iphoneos or
+# iphonesimulator, arm64): the core alone, as winemetalgl.framework, for an
+# app that draws through the driver ABI into a CAMetalLayer (ios/ in
+# jaetansaeng). No Wine module, no tests (they run on the Mac).
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(WMGL_IOS ON)
+else()
+    set(WMGL_IOS OFF)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS deployment target" FORCE)
+if(WMGL_IOS)
+    if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "17.0" CACHE STRING "Minimum iOS deployment target" FORCE)
+    endif()
+    set(WMGL_HOST_ONLY ON CACHE BOOL "" FORCE)
+else()
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS deployment target" FORCE)
+endif()
 # The default build is x86_64, the architecture of the Wine host processes
 # that load the core. WMGL_HOST_ONLY builds the core and its tests for the
 # build machine's architecture (arm64 on Apple silicon) so they run without
@@ -49,7 +65,15 @@ add_subdirectory(vendor/glslang)
 find_library(FOUNDATION_FRAMEWORK Foundation REQUIRED)
 find_library(METAL_FRAMEWORK Metal REQUIRED)
 find_library(QUARTZCORE_FRAMEWORK QuartzCore REQUIRED)
-find_library(METALFX_FRAMEWORK MetalFX REQUIRED)
+# MetalFX (the optional upscaling of window back buffers): every SDK but the
+# iOS Simulator's has it.
+find_library(METALFX_FRAMEWORK MetalFX)
+if(METALFX_FRAMEWORK)
+    set(WMGL_HAVE_METALFX 1)
+else()
+    set(WMGL_HAVE_METALFX 0)
+    set(METALFX_FRAMEWORK "")
+endif()
 
 # ---------------------------------------------------------------------------
 # WineMetalGL core: the OpenGL implementation on Metal. Built as
@@ -133,7 +157,8 @@ add_library(winemetalgl_core SHARED
 # The commit the core is built from, for the log's banner (core/util/log.h).
 execute_process(COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}" describe --always --dirty --abbrev=12
                 OUTPUT_VARIABLE WMGL_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-target_compile_definitions(winemetalgl_core PRIVATE WMGL_VERSION="${PROJECT_VERSION}" WMGL_COMMIT="${WMGL_COMMIT}")
+target_compile_definitions(winemetalgl_core PRIVATE WMGL_VERSION="${PROJECT_VERSION}" WMGL_COMMIT="${WMGL_COMMIT}"
+    WMGL_HAVE_METALFX=${WMGL_HAVE_METALFX})
 add_dependencies(winemetalgl_core wmgl_generated)
 # Generated and other .cpp sources include Metal-using headers: build them as Objective-C++.
 set_source_files_properties(
@@ -164,7 +189,20 @@ if(NOT WMGL_HOST_ONLY)
 endif()
 # Only the driver ABI is exported; GL entry points are reached via wmgl_get_proc_address.
 target_link_options(winemetalgl_core PRIVATE "LINKER:-exported_symbol,_wmgl_*")
-install(TARGETS winemetalgl_core LIBRARY DESTINATION lib)
+if(NOT WMGL_IOS)
+    install(TARGETS winemetalgl_core LIBRARY DESTINATION lib)
+endif()
+
+if(WMGL_IOS)
+    set_target_properties(winemetalgl_core PROPERTIES
+        FRAMEWORK TRUE
+        MACOSX_FRAMEWORK_IDENTIFIER "org.winemetalgl.core"
+        MACOSX_FRAMEWORK_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_FRAMEWORK_BUNDLE_VERSION "${PROJECT_VERSION}"
+        PUBLIC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/winemetalgl/driver.h"
+        INSTALL_NAME_DIR "@rpath")
+    return()
+endif()
 
 # Host tests (no GPU, no Wine).
 add_executable(wmgl_host_tests tests/host/main.cpp tests/host/shader_tests.cpp tests/host/format_tests.cpp
