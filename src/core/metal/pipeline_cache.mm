@@ -405,7 +405,18 @@ id<MTLRenderPipelineState> PipelineCache::build(const PipelineKey& key, LinkedPr
         NSError* error = nil;
         MTLRenderPipelineDescriptor* desc = describe(key, program);
         state = desc ? PipelineArchive::get().create(desc, &error) : nil;
-        if (desc && !state && !predicted) WMGL_ERR(Pipeline, "render pipeline creation failed: %s", error.localizedDescription.UTF8String);
+        if (desc && !state && !predicted) {
+            WMGL_ERR(Pipeline, "render pipeline creation failed: %s", error.localizedDescription.UTF8String);
+            // What the pipeline was made of, to find the draw (program uid, attachments, depth output).
+            const shader::StageOutput& fs = program.stage(shader::Stage::Fragment);
+            const size_t outAt = fs.msl.find("struct main0_out");
+            WMGL_ERR(Pipeline, "  program %llu, separable %d, depth format %u, stencil %u, colour %u/%u/%u/%u, samples %u, "
+                     "writes depth %d, fragment %s",
+                     static_cast<unsigned long long>(key.programId), program.pipeline ? 1 : 0, key.depthFormat,
+                     key.stencilFormat, key.colorFormats[0], key.colorFormats[1], key.colorFormats[2], key.colorFormats[3],
+                     key.sampleCount, program.writesDepth() ? 1 : 0,
+                     outAt == std::string::npos ? "(no main0_out)" : fs.msl.substr(outAt, 160).c_str());
+        }
     }
     {
         std::lock_guard<std::mutex> lock(mutex_);
