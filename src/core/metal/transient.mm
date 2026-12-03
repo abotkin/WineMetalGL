@@ -12,6 +12,15 @@ namespace {
 constexpr size_t kChunkSize = 4u << 20;
 }
 
+std::atomic<size_t>& TransientAllocator::totalBytes() {
+    static std::atomic<size_t> bytes{0};
+    return bytes;
+}
+
+TransientAllocator::~TransientAllocator() {
+    for (const Chunk& chunk : chunks_) totalBytes() -= chunk.buffer.length;
+}
+
 TransientAllocation TransientAllocator::allocate(size_t size, uint64_t serial, size_t alignment) {
     size = std::max<size_t>(size, 4);
     stats::count(&stats::Frame::transientBytes, size);
@@ -41,6 +50,7 @@ TransientAllocation TransientAllocator::allocate(size_t size, uint64_t serial, s
         // so a few huge draws do not keep their memory.
         for (size_t i = chunks_.size(); i-- > 0;) {
             if (i == current_ || chunks_[i].buffer.length <= kChunkSize || !queue_.isComplete(chunks_[i].lastSerial)) continue;
+            totalBytes() -= chunks_[i].buffer.length;
             chunks_.erase(chunks_.begin() + static_cast<long>(i));
             if (current_ != SIZE_MAX && current_ > i) --current_;
         }
@@ -57,6 +67,7 @@ TransientAllocation TransientAllocator::allocate(size_t size, uint64_t serial, s
     chunk.buffer.label = @"WineMetalGL transient";
     chunk.used = size;
     chunk.lastSerial = serial;
+    totalBytes() += chunk.buffer.length;
     chunks_.push_back(chunk);
     current_ = chunks_.size() - 1;
     return {chunk.buffer, 0, chunk.buffer.contents};

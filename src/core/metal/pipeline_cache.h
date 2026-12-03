@@ -98,6 +98,11 @@ void startPipelineArchive();
 
 class PipelineCache {
 public:
+    // Render pipeline states held (the memory report, memory_report.h).
+    size_t renderCount() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return render_.size();
+    }
     PipelineCache();
     ~PipelineCache();  // waits for the background predictions under way
     PipelineCache(const PipelineCache&) = delete;

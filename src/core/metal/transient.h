@@ -4,6 +4,8 @@
 // completed.
 #pragma once
 
+#include <atomic>
+
 #import <Metal/Metal.h>
 
 #include <cstdint>
@@ -22,6 +24,9 @@ struct TransientAllocation {
 class TransientAllocator {
 public:
     explicit TransientAllocator(Queue& queue) : queue_(queue) {}
+    ~TransientAllocator();
+    // Bytes of all allocators' chunks, for the memory report (memory_report.h).
+    static std::atomic<size_t>& totalBytes();
     // Allocates `size` bytes for work recorded in command buffer `serial`;
     // an empty allocation (nil buffer) when the device has no memory for it.
     TransientAllocation allocate(size_t size, uint64_t serial, size_t alignment = 256);
