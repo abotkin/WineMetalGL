@@ -24,8 +24,12 @@
 
 #include "core/util/log.h"
 
+#if TARGET_OS_OSX
 // libdyld exports it (dyld_priv.h): the shared cache's address and size.
+// Not on iOS: App Store validation rejects the private symbol, and frames in
+// the shared cache are then attributed by address alone.
 extern "C" const void* _dyld_get_shared_cache_range(size_t* length);
+#endif
 
 namespace wmgl {
 namespace {
@@ -408,11 +412,13 @@ void installCrashHandlers() {
             const char* name = _dyld_get_image_name(i);
             if (name && strcasestr(name, "winemetalgl")) addRange(_dyld_get_image_header(i));
         }
+#if TARGET_OS_OSX
         size_t cacheSize = 0;
         if (const void* cache = _dyld_get_shared_cache_range(&cacheSize)) {
             g_sharedCacheStart = reinterpret_cast<uintptr_t>(cache);
             g_sharedCacheEnd = g_sharedCacheStart + cacheSize;
         }
+#endif
         _dyld_register_func_for_add_image(addHostImage);  // also called for the images loaded now
         logFilePath();  // chosen (and its directory made) now: the handler cannot
         struct sigaction action = {};
