@@ -66,7 +66,7 @@ constexpr size_t kMaxReadbackBytes = 96u << 20;
 constexpr int kMaxStartsPerSwap = 24;
 
 std::atomic<size_t> g_readbackBytes{0};
-std::atomic<uint64_t> g_compressed{0}, g_decoded{0}, g_failed{0}, g_dropped{0};
+std::atomic<uint64_t> g_compressed{0}, g_decoded{0}, g_replaced{0}, g_failed{0}, g_dropped{0};
 std::atomic<int64_t> g_savedBytes{0};
 
 bool enabled() {
@@ -267,15 +267,22 @@ void astcBeforeUse(Context& ctx, Texture& tex) {
     root.views.clear();
     const bool made = ensureTextureStorage(ctx, root);
     const FormatInfo* format = root.image(0, 0).format;
-    if (!made || !root.mtl || root.mtl.width != compressed.width || root.mtl.height != compressed.height ||
-        !api::decodeLevelsGpu(ctx, compressed, root.mtl, std::min<int>(levels, static_cast<int>(root.mtl.mipmapLevelCount)),
-                              !(format && format->storedAlphaIsOne))) {
+    if (made && root.mtl && (root.mtl.width != compressed.width || root.mtl.height != compressed.height)) {
+        // The images were redefined at another size (glTexImage2D on a
+        // compressed texture, as the viewer does when a texture streams in at
+        // a higher resolution): the old texels are not kept, nothing to decode.
+        ++g_replaced;
+    } else if (!made || !root.mtl ||
+               !api::decodeLevelsGpu(ctx, compressed, root.mtl,
+                                     std::min<int>(levels, static_cast<int>(root.mtl.mipmapLevelCount)),
+                                     !(format && format->storedAlphaIsOne))) {
         WMGL_ERR(Texture, "ASTC: texture %u could not be decoded", root.name);
         ++g_failed;
+    } else {
+        ++g_decoded;
     }
     root.touchSerial = ctx.stream().serial();
     ++root.version;
-    ++g_decoded;
     // Compressed again once it is quiet.
     queue(ctx.share(), root);
 }
@@ -340,9 +347,10 @@ void astcProcess(Context& ctx) {
     const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if (std::getenv("WINEMETALGL_MEMORY_REPORT") && now - lastReport > 60ull * 1000000000ull) {
         lastReport = now;
-        WMGL_INFO(Perf, "ASTC: %llu compressed (%.0f MB saved), %llu decoded, %llu dropped, %llu failed; %zu queued, %zu in flight",
+        WMGL_INFO(Perf, "ASTC: %llu compressed (%.0f MB saved), %llu decoded, %llu redefined, %llu dropped, %llu failed; %zu queued, %zu in flight",
                   static_cast<unsigned long long>(g_compressed.load()), static_cast<double>(g_savedBytes.load()) / 1048576.0,
-                  static_cast<unsigned long long>(g_decoded.load()), static_cast<unsigned long long>(g_dropped.load()),
+                  static_cast<unsigned long long>(g_decoded.load()), static_cast<unsigned long long>(g_replaced.load()),
+                  static_cast<unsigned long long>(g_dropped.load()),
                   static_cast<unsigned long long>(g_failed.load()), share.astcCandidates.size(), share.astcJobs.size());
     }
 }

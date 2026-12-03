@@ -195,3 +195,29 @@ GPU_TEST(gpu_astc_srgb_round_trip) {
     glDeleteTextures(1, &tex);
     CHECK_GL();
 }
+
+// Redefining a compressed texture at another size (the viewer does this when
+// a texture streams in at a higher resolution) replaces it: no decode, no
+// error, and the new images are exact.
+GPU_TEST(gpu_astc_redefine_other_size) {
+    if (!WMGL_ENABLE_ASTC) return;  // compiled out
+    QuickAstc quick;
+    gpu::Fixture f(64, 64);
+    CHECK(f.ok);
+    const std::vector<uint8_t> small = testImage(64, 64, true);
+    GLuint tex = makeTexture(GL_COMPRESSED_RGBA, 64, small);
+    CHECK(waitCompressed(f.surface, tex));
+    const int size = 128;
+    std::vector<uint8_t> big(static_cast<size_t>(size) * size * 4, 0x80);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, big.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+    CHECK_GL();
+    CHECK(!compressed(tex));
+    const std::vector<uint8_t> back = getImage(tex, 0, size);
+    CHECK_EQ(back[0], static_cast<uint8_t>(0x80));
+    CHECK_EQ(back[(static_cast<size_t>(size) * size - 1) * 4 + 3], static_cast<uint8_t>(0x80));
+    CHECK(waitCompressed(f.surface, tex));
+    glDeleteTextures(1, &tex);
+    CHECK_GL();
+}
