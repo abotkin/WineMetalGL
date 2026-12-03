@@ -57,6 +57,7 @@ unsigned long long counter(const char* name) {
 // chunks; once the GPU is done and they have been idle past the quiet period
 // (2 s), the next allocation releases them down to the 16 MiB floor.
 GPU_TEST(gpu_transient_chunks_released_when_idle) {
+    if (!WMGL_TRANSIENT_TRIM) return;  // compiled out
     GLuint tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
@@ -86,6 +87,7 @@ GPU_TEST(gpu_transient_chunks_released_when_idle) {
 // Without WINEMETALGL_PIPELINE_CACHE there is no on-disk pipeline cache: a
 // run with HOME in a new directory draws and leaves no cache directory.
 GPU_TEST(gpu_pipeline_cache_off_by_default) {
+    if (!WMGL_PIPELINE_CACHE_OPT_IN) return;  // compiled out
     if (std::getenv("WMGL_MEMORY_CHILD")) {
         GLuint vao = gpu::quad();
         GLuint p = gpu::program("#version 410 core\nlayout(location = 0) in vec2 pos;\n"
@@ -117,6 +119,7 @@ GPU_TEST(gpu_pipeline_cache_off_by_default) {
 // on macOS the smallest of the working set, RAM / 4 and 8 GiB, at least
 // 1 GiB; WINEMETALGL_VIDEO_MEMORY_MB overrides it.
 GPU_TEST(gpu_video_memory_reported) {
+    if (!WMGL_REALISTIC_VIDEO_MEMORY) return;  // compiled out
     GLint totalKiB = 0;
     glGetIntegerv(GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX, &totalKiB);
     const unsigned mb = wmgl_video_memory_mb();
@@ -139,6 +142,7 @@ GPU_TEST(gpu_video_memory_reported) {
 // next allocation releases every transient chunk the GPU is done with, with
 // no quiet period and no floor.
 GPU_TEST(gpu_memory_trim_releases_transient_chunks) {
+    if (!WMGL_MEMORY_PRESSURE) return;  // compiled out
     GLuint tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);

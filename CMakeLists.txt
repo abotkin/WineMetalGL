@@ -159,6 +159,24 @@ execute_process(COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}" describe --always -
                 OUTPUT_VARIABLE WMGL_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 target_compile_definitions(winemetalgl_core PRIVATE WMGL_VERSION="${PROJECT_VERSION}" WMGL_COMMIT="${WMGL_COMMIT}"
     WMGL_HAVE_METALFX=${WMGL_HAVE_METALFX})
+# Memory optimizations (jaetansaeng, docs/building.md "Compile-time options"),
+# each ON by default and switchable off at build time:
+option(WMGL_PIPELINE_CACHE_OPT_IN "On-disk pipeline cache only when WINEMETALGL_PIPELINE_CACHE asks for it" ON)
+option(WMGL_REALISTIC_VIDEO_MEMORY "Report min(working set, RAM/4, 8 GiB) (macOS) or 40% of available memory (iOS) as video memory" ON)
+option(WMGL_TRANSIENT_TRIM "Release idle transient upload chunks after a quiet period" ON)
+option(WMGL_MEMORY_PRESSURE "Release rebuildable memory on memory pressure (system notifications, wmgl_trim_memory)" ON)
+option(WMGL_ENABLE_PURGEABLE "GL_APPLE_object_purgeable: volatile textures and buffers (Metal purgeable states)" ON)
+option(WMGL_ENABLE_ASTC "Recompress generic compressed textures (GL_COMPRESSED_RGB/RGBA/SRGB...) to ASTC" ON)
+foreach(flag WMGL_PIPELINE_CACHE_OPT_IN WMGL_REALISTIC_VIDEO_MEMORY WMGL_TRANSIENT_TRIM WMGL_MEMORY_PRESSURE
+             WMGL_ENABLE_PURGEABLE WMGL_ENABLE_ASTC)
+    if(${flag})
+        target_compile_definitions(winemetalgl_core PRIVATE ${flag}=1)
+        target_compile_definitions(wmgl_portable PUBLIC ${flag}=1)
+    else()
+        target_compile_definitions(winemetalgl_core PRIVATE ${flag}=0)
+        target_compile_definitions(wmgl_portable PUBLIC ${flag}=0)
+    endif()
+endforeach()
 add_dependencies(winemetalgl_core wmgl_generated)
 # Generated and other .cpp sources include Metal-using headers: build them as Objective-C++.
 set_source_files_properties(
@@ -212,6 +230,15 @@ target_link_libraries(wmgl_host_tests PRIVATE wmgl_portable)
 # GPU tests: drive the core through the driver ABI on pbuffers (Metal, no Wine).
 file(GLOB WMGL_GPU_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu/*.cpp")
 add_executable(wmgl_gpu_tests ${WMGL_GPU_TEST_SOURCES})
+# The tests of an optimization are skipped when it is compiled out.
+foreach(flag WMGL_PIPELINE_CACHE_OPT_IN WMGL_REALISTIC_VIDEO_MEMORY WMGL_TRANSIENT_TRIM WMGL_MEMORY_PRESSURE
+             WMGL_ENABLE_PURGEABLE WMGL_ENABLE_ASTC)
+    if(${flag})
+        target_compile_definitions(wmgl_gpu_tests PRIVATE ${flag}=1)
+    else()
+        target_compile_definitions(wmgl_gpu_tests PRIVATE ${flag}=0)
+    endif()
+endforeach()
 add_dependencies(wmgl_gpu_tests wmgl_generated)
 target_include_directories(wmgl_gpu_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include" "${WMGL_GEN_DIR}")

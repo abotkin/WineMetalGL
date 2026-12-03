@@ -25,6 +25,9 @@ uint64_t reportedVideoMemory(uint64_t workingSet) {
         const long long mb = std::atoll(v);
         if (mb > 0) return static_cast<uint64_t>(mb) * kMiB;
     }
+#if !WMGL_REALISTIC_VIDEO_MEMORY
+    return workingSet;  // Metal's recommended working set, as before
+#endif
 #if TARGET_OS_OSX
     const uint64_t ram = [NSProcessInfo processInfo].physicalMemory;
     uint64_t bytes = std::min<uint64_t>({workingSet ? workingSet : ram, ram / 4, 8 * kGiB});
@@ -44,6 +47,7 @@ std::atomic<uint64_t> g_trimEpoch{0};
 }
 
 void requestMemoryTrim(int level) {
+    if (!WMGL_MEMORY_PRESSURE) return;
     ++g_trimEpoch;
     WMGL_INFO(Gpu, "memory pressure (%s): releasing rebuildable memory", level >= 2 ? "critical" : "warning");
 }
@@ -95,7 +99,7 @@ Device::Device() {
               caps_.meshShaders, caps_.framebufferFetch, caps_.samplerLodBias, caps_.drawOffsets16, caps_.maxSamples);
     // The system's memory pressure (iOS and macOS): see requestMemoryTrim.
     const char* pressure = std::getenv("WINEMETALGL_MEMORY_PRESSURE");
-    if (!pressure || pressure[0] != '0') {
+    if (WMGL_MEMORY_PRESSURE && (!pressure || pressure[0] != '0')) {
         static dispatch_source_t source = dispatch_source_create(
             DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0, DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
             dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));

@@ -42,7 +42,7 @@ void TransientAllocator::trimIdle(uint64_t now) {
     for (size_t i : order) {
         const Chunk& chunk = chunks_[i];
         const bool done = i != current_ && queue_.isComplete(chunk.lastSerial);
-        const bool idle = done && (pressure || now - chunk.lastUseNanos > idleNanos());
+        const bool idle = done && (pressure || (WMGL_TRANSIENT_TRIM && now - chunk.lastUseNanos > idleNanos()));
         if (!idle || (!pressure && kept + chunk.buffer.length <= kFloorBytes)) {
             kept += chunk.buffer.length;
             continue;

@@ -111,7 +111,12 @@ private:
         // for some 5 MB archives, 2.5 GB for the Second Life viewer's 14.5 MB
         // one (docs/building.md). The cache only saves pipeline compiles.
         const char* v = std::getenv("WINEMETALGL_PIPELINE_CACHE");
+#if WMGL_PIPELINE_CACHE_OPT_IN
         if (!v || !*v || !std::strcmp(v, "0")) return;
+#else
+        if (v && !std::strcmp(v, "0")) return;
+        if (!v || !*v) v = "1";  // on by default (WMGL_PIPELINE_CACHE_OPT_IN off)
+#endif
         std::string dir;
         if (std::strcmp(v, "1") != 0) dir = v;
         else if (const char* home = std::getenv("HOME")) dir = std::string(home) + "/Library/Caches/WineMetalGL/pipelines";

@@ -164,6 +164,9 @@ void Context::initStrings() {
     extensions_.push_back("GL_ARB_texture_storage_multisample");
     extensions_.push_back("GL_EXT_texture_compression_s3tc");
     extensions_.push_back("GL_EXT_texture_filter_anisotropic");
+#if WMGL_ENABLE_PURGEABLE
+    extensions_.push_back("GL_APPLE_object_purgeable");
+#endif
     extensions_.push_back("GL_ARB_texture_filter_anisotropic");
     // Extensions core GL 3.3 subsumes. Engines written against 2.x-era
     // drivers test for them even in 3.3 contexts.

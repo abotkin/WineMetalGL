@@ -28,6 +28,15 @@ public:
     std::recursive_mutex mutex;
     // The last memory-pressure request acted on (trimShareGroup).
     uint64_t trimEpoch = 0;
+    // Objects made purgeable whose storage the GPU may still use: their
+    // storage becomes volatile (or empty) once `serial` completes
+    // (api/purgeable.mm, applyPendingPurgeable at swap).
+    struct PendingPurge {
+        RefPtr<Texture> texture;
+        RefPtr<Buffer> buffer;
+        uint64_t serial;
+    };
+    std::vector<PendingPurge> pendingPurge;
 
     NameTable<Buffer> buffers;
     NameTable<Texture> textures;

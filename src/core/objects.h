@@ -38,6 +38,11 @@ public:
     GLuint name;
     id<MTLBuffer> mtl = nil;     // nil while size == 0
     GLsizeiptr size = 0;
+    // GL_APPLE_object_purgeable (api/purgeable.mm): GL_VOLATILE_APPLE or
+    // GL_RELEASED_APPLE while the object is purgeable, else 0; `purged` is
+    // the storage that was made purgeable (once its GPU work completed).
+    GLenum purgeable = 0;
+    id<MTLResource> purged = nil;
     GLenum usage = GL_STATIC_DRAW;
     bool immutable = false;
     // GL_AMD_pinned_memory: the storage is the application's memory (never
@@ -264,6 +269,10 @@ public:
     id<MTLBuffer> rgb32ShadowSource = nil;
     uint64_t rgb32ShadowVersion = 0;
     GLintptr rgb32ShadowOffset = -1;
+
+    // GL_APPLE_object_purgeable (api/purgeable.mm), as for buffers.
+    GLenum purgeable = 0;
+    id<MTLResource> purged = nil;
 
     // Metal storage: rebuilt when the defined images no longer match it.
     id<MTLTexture> mtl = nil;
