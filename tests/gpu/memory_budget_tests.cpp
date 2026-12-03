@@ -134,3 +134,42 @@ GPU_TEST(gpu_video_memory_reported) {
     CHECK(out.find("video memory 3000 MB, NVX 3072000 KiB") != std::string::npos);
     CHECK_GL();
 }
+
+// Memory pressure (wmgl_trim_memory, or the system's notification): the
+// next allocation releases every transient chunk the GPU is done with, with
+// no quiet period and no floor.
+GPU_TEST(gpu_memory_trim_releases_transient_chunks) {
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 512, 512, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    std::vector<uint8_t> texels(512 * 512 * 4, 0x40);
+    for (int i = 0; i < 32; ++i)
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 512, 512, GL_RGBA, GL_UNSIGNED_BYTE, texels.data());
+    glFinish();
+    const unsigned long long burst = counter("transientChunkBytes");
+    CHECK(burst >= (24ull << 20));
+    wmgl_trim_memory(2);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE, texels.data());
+    const unsigned long long after = counter("transientChunkBytes");
+    std::printf("  transient chunks: %llu MB after the burst, %llu MB after wmgl_trim_memory\n", burst >> 20, after >> 20);
+    // At most two chunks: the one being filled when the request came, and
+    // the one the small upload then takes.
+    CHECK(after <= (8ull << 20));
+    glFinish();
+    // The texture still holds what was uploaded.
+    const std::vector<uint8_t> pixel = [&] {
+        GLuint fb = 0;
+        glGenFramebuffers(1, &fb);
+        glBindFramebuffer(GL_FRAMEBUFFER, fb);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        std::vector<uint8_t> p = gpu::readRGBA8(100, 100, 1, 1);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &fb);
+        return p;
+    }();
+    const uint8_t expected[4] = {0x40, 0x40, 0x40, 0x40};
+    CHECK(gpu::near(pixel.data(), expected));
+    glDeleteTextures(1, &tex);
+    CHECK_GL();
+}

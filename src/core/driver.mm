@@ -249,6 +249,7 @@ WMGL_EXPORT int wmgl_surface_swap(wmgl_surface* handle) {
         stats::endFrame();
         captureFrameBoundary(ctx);
         memoryReport(*ctx);
+        trimShareGroup(*ctx);
         return presented ? 1 : 0;
     }
     // SwapBuffers on a DC whose surface is not current here: present what it has.
@@ -445,6 +446,8 @@ WMGL_EXPORT void wmgl_version(int* major, int* minor, int* patch) {
     if (minor) *minor = v[1];
     if (patch) *patch = v[2];
 }
+
+WMGL_EXPORT void wmgl_trim_memory(int level) { requestMemoryTrim(level); }
 
 WMGL_EXPORT unsigned int wmgl_video_memory_mb(void) {
     return static_cast<unsigned>(Device::get().caps().videoMemoryBytes >> 20);

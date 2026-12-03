@@ -25,7 +25,12 @@ uint64_t idleNanos() {
 }  // namespace
 
 void TransientAllocator::trimIdle(uint64_t now) {
-    if (now - lastTrimNanos_ < 250000000ull) return;
+    // Memory pressure: every chunk the GPU is done with goes now, floor and
+    // quiet period aside.
+    const uint64_t epoch = memoryTrimEpoch();
+    const bool pressure = epoch != trimEpoch_;
+    if (!pressure && now - lastTrimNanos_ < 250000000ull) return;
+    trimEpoch_ = epoch;
     lastTrimNanos_ = now;
     // Most recently used first: those are kept up to the floor.
     std::vector<size_t> order(chunks_.size());
@@ -36,8 +41,9 @@ void TransientAllocator::trimIdle(uint64_t now) {
     size_t kept = 0;
     for (size_t i : order) {
         const Chunk& chunk = chunks_[i];
-        const bool idle = i != current_ && now - chunk.lastUseNanos > idleNanos() && queue_.isComplete(chunk.lastSerial);
-        if (!idle || kept + chunk.buffer.length <= kFloorBytes) {
+        const bool done = i != current_ && queue_.isComplete(chunk.lastSerial);
+        const bool idle = done && (pressure || now - chunk.lastUseNanos > idleNanos());
+        if (!idle || (!pressure && kept + chunk.buffer.length <= kFloorBytes)) {
             kept += chunk.buffer.length;
             continue;
         }

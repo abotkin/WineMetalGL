@@ -26,6 +26,8 @@ public:
 
     // Held while touching any shared name table or shared object state.
     std::recursive_mutex mutex;
+    // The last memory-pressure request acted on (trimShareGroup).
+    uint64_t trimEpoch = 0;
 
     NameTable<Buffer> buffers;
     NameTable<Texture> textures;

@@ -5,6 +5,7 @@
 #include <os/proc.h>
 #endif
 
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -37,6 +38,17 @@ uint64_t reportedVideoMemory(uint64_t workingSet) {
 }
 
 }  // namespace
+
+namespace {
+std::atomic<uint64_t> g_trimEpoch{0};
+}
+
+void requestMemoryTrim(int level) {
+    ++g_trimEpoch;
+    WMGL_INFO(Gpu, "memory pressure (%s): releasing rebuildable memory", level >= 2 ? "critical" : "warning");
+}
+
+uint64_t memoryTrimEpoch() { return g_trimEpoch.load(std::memory_order_relaxed); }
 
 Device& Device::get() {
     static Device* device = new Device();
@@ -81,6 +93,18 @@ Device::Device() {
     }
     WMGL_INFO(Gpu, "device %s: bc=%d mesh=%d fbfetch=%d lodBias=%d offsets16=%d maxSamples=%u", name_, caps_.bcTextures,
               caps_.meshShaders, caps_.framebufferFetch, caps_.samplerLodBias, caps_.drawOffsets16, caps_.maxSamples);
+    // The system's memory pressure (iOS and macOS): see requestMemoryTrim.
+    const char* pressure = std::getenv("WINEMETALGL_MEMORY_PRESSURE");
+    if (!pressure || pressure[0] != '0') {
+        static dispatch_source_t source = dispatch_source_create(
+            DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0, DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
+            dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        dispatch_source_set_event_handler(source, ^{
+            const uintptr_t level = dispatch_source_get_data(source);
+            requestMemoryTrim(level & DISPATCH_MEMORYPRESSURE_CRITICAL ? 2 : 1);
+        });
+        dispatch_resume(source);
+    }
 }
 
 id<MTLLibrary> Device::utilityLibrary() {

@@ -134,4 +134,25 @@ void memoryReport(Context& ctx) {
               static_cast<unsigned long long>(stats::g_pipelinesPredicted.load()));
 }
 
+void trimShareGroup(Context& ctx) {
+    ShareGroup& share = ctx.share();
+    const uint64_t epoch = memoryTrimEpoch();
+    if (epoch == share.trimEpoch) return;
+    std::lock_guard<std::recursive_mutex> lock(share.mutex);
+    if (epoch == share.trimEpoch) return;
+    share.trimEpoch = epoch;
+    size_t bytes = 0, count = 0;
+    share.buffers.forEach([&](GLuint, Buffer* b) {
+        for (auto* pool : {&b->retired, &b->retiredStaging})
+            for (size_t i = pool->size(); i-- > 0;) {
+                const Buffer::Retired& r = (*pool)[i];
+                if (!share.queue.isComplete(r.serial)) continue;
+                if (r.mtl) bytes += r.mtl.allocatedSize;
+                ++count;
+                pool->erase(pool->begin() + static_cast<std::ptrdiff_t>(i));
+            }
+    });
+    WMGL_INFO(Gpu, "memory pressure: released %zu retired buffers (%.1f MB)", count, mb(bytes));
+}
+
 }  // namespace wmgl

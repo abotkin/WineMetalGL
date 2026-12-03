@@ -48,6 +48,7 @@ private:
     std::vector<Chunk> chunks_;
     size_t current_ = SIZE_MAX;
     uint64_t lastTrimNanos_ = 0;
+    uint64_t trimEpoch_ = 0;  // the last memory-pressure request acted on (requestMemoryTrim)
 };
 
 }  // namespace wmgl

@@ -102,6 +102,14 @@ void wmgl_version(int *major, int *minor, int *patch);
  * not export it. */
 void wmgl_set_buffer_memory(void *(*allocate)(size_t size), void (*release)(void *memory, size_t size));
 
+/* Memory pressure from the host (an iOS app's didReceiveMemoryWarning, say):
+ * 1 warning, 2 critical. The core releases memory it can rebuild: transient
+ * upload chunks and retired buffer storage the GPU is done with. The core
+ * also listens to the system's memory-pressure notifications itself
+ * (WINEMETALGL_MEMORY_PRESSURE=0 turns that off). Optional: cores before
+ * 4.2 (jaetansaeng) do not export it. */
+void wmgl_trim_memory(int level);
+
 /* A game's own settings: the text of winemetalgl.conf beside its .exe
  * (WINEMETALGL_*=value lines, as in the settings file), over the settings
  * file's values and under the environment's. Call before creating contexts.

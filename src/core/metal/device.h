@@ -45,6 +45,16 @@ struct DeviceCaps {
     bool sampleCountSupported[9] = {};  // index = sample count (1, 2, 4, 8)
 };
 
+// Memory pressure (the system's, from a dispatch memory-pressure source the
+// device starts, or wmgl_trim_memory): each request bumps an epoch that the
+// holders of rebuildable memory check and act on once, on their own
+// threads: transient allocators release every chunk the GPU is done with,
+// share groups drop retired buffer storage (TransientAllocator,
+// trimShareGroup). Level 1: warning, 2: critical.
+// WINEMETALGL_MEMORY_PRESSURE=0 ignores the system's notifications.
+void requestMemoryTrim(int level);
+uint64_t memoryTrimEpoch();
+
 class Device {
 public:
     static Device& get();
