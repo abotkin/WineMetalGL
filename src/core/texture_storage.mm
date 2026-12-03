@@ -1,5 +1,7 @@
 #include "core/texture_storage.h"
 
+#include "core/astc.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -215,7 +217,8 @@ void writePendingImages(Context& ctx, Texture& tex) {
 
 }  // namespace
 
-bool ensureTextureStorage(Context& ctx, Texture& tex) {
+bool ensureTextureStorage(Context& ctx, Texture& tex, bool sampling) {
+    if (!sampling || (tex.astc && tex.storageDirty)) astcBeforeUse(ctx, tex);
     if (tex.viewOf) return ensureViewStorage(ctx, tex);
     if (tex.mtl && !tex.storageDirty) return true;
     GLsizei w0 = 0, h0 = 0, d0 = 0, samples = 0;
@@ -452,11 +455,11 @@ bool textureComplete(Context& ctx, Texture& tex, const SamplerParams* params) {
     Texture::CompletenessMemo& m = tex.completeness;
     if (m.version == tex.version && m.baseLevel == tex.baseLevel && m.maxLevel == tex.maxLevel &&
         m.minFilter == p.minFilter && m.magFilter == p.magFilter && m.depthStencilMode == tex.depthStencilMode)
-        return m.complete && ensureTextureStorage(ctx, tex);
+        return m.complete && ensureTextureStorage(ctx, tex, true);
     bool multisample = false;
     const bool complete = imagesComplete(ctx, tex, p, multisample);
     m = {tex.version, tex.baseLevel, tex.maxLevel, p.minFilter, p.magFilter, tex.depthStencilMode, complete};
-    return complete && ensureTextureStorage(ctx, tex);
+    return complete && ensureTextureStorage(ctx, tex, true);
 }
 
 namespace {
@@ -538,6 +541,7 @@ MTLPixelFormat withoutSrgb(MTLPixelFormat f) {
     case MTLPixelFormatETC2_RGB8_sRGB: return MTLPixelFormatETC2_RGB8;
     case MTLPixelFormatETC2_RGB8A1_sRGB: return MTLPixelFormatETC2_RGB8A1;
     case MTLPixelFormatEAC_RGBA8_sRGB: return MTLPixelFormatEAC_RGBA8;
+    case MTLPixelFormatASTC_4x4_sRGB: return MTLPixelFormatASTC_4x4_LDR;
     default: return f;
     }
 }
@@ -927,6 +931,7 @@ void uploadStaged(Context& ctx, Texture& tex, int face, int level, int x, int y,
 
 void uploadFromBuffer(Context& ctx, Texture& tex, int face, int level, int x, int y, int z, int width, int height, int depth,
                       id<MTLBuffer> source, NSUInteger sourceOffset, size_t bytesPerRow, size_t bytesPerImage, bool inOrder) {
+    if (tex.root().astc) astcBeforeUse(ctx, tex);
     const bool array = tex.mtl.textureType == MTLTextureType2DArray || tex.mtl.textureType == MTLTextureTypeCubeArray;
     const TransientAllocation staging{source, sourceOffset, nullptr};
     // Storage the command buffer being recorded has not used takes the
@@ -959,6 +964,7 @@ void uploadFromBuffer(Context& ctx, Texture& tex, int face, int level, int x, in
                destinationOrigin:MTLOriginMake(x, y, 0)];
     }
     ++tex.version;
+    astcNoteUpload(ctx, tex);
 }
 
 // ------------------------------------------------------------ image units

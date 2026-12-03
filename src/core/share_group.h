@@ -4,6 +4,7 @@
 #include <atomic>
 
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -18,6 +19,7 @@
 namespace wmgl {
 
 class PipelineCache;
+struct AstcJob;
 
 class ShareGroup : public RefCounted {
 public:
@@ -37,6 +39,15 @@ public:
         uint64_t serial;
     };
     std::vector<PendingPurge> pendingPurge;
+    // ASTC recompression (astc.mm): textures waiting to be quiet for long
+    // enough, and compressions in flight.
+    struct AstcCandidate {
+        RefPtr<Texture> texture;
+        uint64_t epoch;
+        uint32_t quietSwaps;
+    };
+    std::vector<AstcCandidate> astcCandidates;
+    std::vector<std::shared_ptr<AstcJob>> astcJobs;
 
     NameTable<Buffer> buffers;
     NameTable<Texture> textures;

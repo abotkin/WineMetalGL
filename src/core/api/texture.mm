@@ -1371,7 +1371,8 @@ void getTexLevelParameter(Context& ctx, GLenum target, GLint level, GLenum pname
     case GL_TEXTURE_BLUE_TYPE: v = componentType(info ? info->blueBits : 0); break;
     case GL_TEXTURE_ALPHA_TYPE: v = componentType(info ? info->alphaBits : 0); break;
     case GL_TEXTURE_DEPTH_TYPE: v = componentType(info ? info->depthBits : 0); break;
-    case GL_TEXTURE_COMPRESSED: v = info && info->compressed; break;
+    // A generic compressed texture stored as ASTC (astc.mm) reports it.
+    case GL_TEXTURE_COMPRESSED: v = (info && info->compressed) || tex->root().astc; break;
     case GL_TEXTURE_COMPRESSED_IMAGE_SIZE:
         if (!info || !info->compressed) return ctx.setError(GL_INVALID_OPERATION);
         v = static_cast<int64_t>(compressedSize(*info, width, height, depth));

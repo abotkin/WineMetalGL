@@ -12,6 +12,7 @@
 #include <string>
 
 #include "core/api/purgeable.h"
+#include "core/astc.h"
 #include "core/memory_report.h"
 #include "core/context.h"
 #include "core/metal/device.h"
@@ -255,6 +256,7 @@ WMGL_EXPORT int wmgl_surface_swap(wmgl_surface* handle) {
             std::lock_guard<std::recursive_mutex> lock(ctx->share().mutex);
             applyPendingPurgeable(ctx->share());
         }
+        astcProcess(*ctx);
         return presented ? 1 : 0;
     }
     // SwapBuffers on a DC whose surface is not current here: present what it has.

@@ -14,8 +14,10 @@ class Context;
 
 // Allocates (or reallocates) tex.mtl to match its defined images. Storage
 // covers the full mip chain derived from level 0 so later levels fit.
-// Returns false if the texture has no base image.
-bool ensureTextureStorage(Context& ctx, Texture& tex);
+// Returns false if the texture has no base image. Unless `sampling` (the
+// storage is only to be sampled), ASTC storage standing in for the images'
+// format is decoded back first (astc.h).
+bool ensureTextureStorage(Context& ctx, Texture& tex, bool sampling = false);
 // The size of `level` in tex.mtl.
 void storageLevelSize(const Texture& tex, int level, GLsizei& w, GLsizei& h, GLsizei& d);
 // True if image (face, level) has storage in tex.mtl that matches its size
@@ -102,6 +104,9 @@ void generateDepthMipmaps(Context& ctx, Texture& tex, int base, int last);
 bool copyRegionGpu(Context& ctx, const RenderTargetDesc::Target& src, const FormatInfo& srcInfo,
                      const RenderTargetDesc::Target& dst, const FormatInfo& dstInfo, int sx, int sy, int dx, int dy, int w,
                      int h);
+// Draws each of `levels` levels of compressed `from` into `to` (same size,
+// renderable), keeping stored values (api/blit.mm; astc.mm's decode).
+bool decodeLevelsGpu(Context& ctx, id<MTLTexture> from, id<MTLTexture> to, int levels, bool writeAlpha);
 // Whether a compressed format is exposed in this context (api/texture.mm).
 bool compressedFormatSupported(Context& ctx, const FormatInfo* info);
 }  // namespace api

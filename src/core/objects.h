@@ -273,6 +273,14 @@ public:
     // GL_APPLE_object_purgeable (api/purgeable.mm), as for buffers.
     GLenum purgeable = 0;
     id<MTLResource> purged = nil;
+    // ASTC recompression (astc.mm, WMGL_ENABLE_ASTC): `astc` means the
+    // storage holds ASTC blocks standing in for the images' uncompressed
+    // format, which only sampling reads; `astcEpoch` counts every other use
+    // of the storage (a compression of storage used meanwhile is dropped);
+    // `astcQueued`: a candidate or in flight.
+    bool astc = false;
+    bool astcQueued = false;
+    uint64_t astcEpoch = 0;
 
     // Metal storage: rebuilt when the defined images no longer match it.
     id<MTLTexture> mtl = nil;

@@ -569,6 +569,7 @@ MTLPixelFormat withoutSrgb(MTLPixelFormat f) {
     case MTLPixelFormatBGRA8Unorm_sRGB: return MTLPixelFormatBGRA8Unorm;
     case MTLPixelFormatR8Unorm_sRGB: return MTLPixelFormatR8Unorm;
     case MTLPixelFormatRG8Unorm_sRGB: return MTLPixelFormatRG8Unorm;
+    case MTLPixelFormatASTC_4x4_sRGB: return MTLPixelFormatASTC_4x4_LDR;
     default: return f;
     }
 }
@@ -636,6 +637,34 @@ bool copyRegionGpu(Context& ctx, const RenderTargetDesc::Target& src, const Form
         {static_cast<float>(srcW), static_cast<float>(srcH), 0, 0}};
     drawBlit(ctx, target, pipeline, view, params, {dx, dy, dx + w, dy + h}, depth, false);
     // Draws after the copy start a fresh pass with their own state.
+    ctx.stream().endEncoder();
+    ctx.markDirty(kDirtyAll);
+    return true;
+}
+
+// ASTC storage decoded back to uncompressed storage of the same shape
+// (astc.mm): each level drawn from the compressed texture, stored values
+// for stored values (the sRGB encoding is kept).
+bool decodeLevelsGpu(Context& ctx, id<MTLTexture> from, id<MTLTexture> to, int levels, bool writeAlpha) {
+    if (!(to.usage & MTLTextureUsageRenderTarget)) return false;
+    id<MTLTexture> src = storedValues(from), dst = storedValues(to);
+    if (!src || !dst) return false;
+    id<MTLRenderPipelineState> pipeline =
+        blitPipeline(@"wmgl_blit_float_fs", dst.pixelFormat, MTLPixelFormatInvalid, MTLPixelFormatInvalid, 1, writeAlpha);
+    if (!pipeline) return false;
+    for (int level = 0; level < levels; ++level) {
+        const uint32_t w = std::max<uint32_t>(1, static_cast<uint32_t>(to.width) >> level);
+        const uint32_t h = std::max<uint32_t>(1, static_cast<uint32_t>(to.height) >> level);
+        id<MTLTexture> view = sourceView(ctx, {src, static_cast<uint32_t>(level), 0}, w, h);
+        RenderTargetDesc target;
+        target.color[0] = {dst, static_cast<uint32_t>(level), 0};
+        target.width = w;
+        target.height = h;
+        const BlitParams params = {{0, 0, static_cast<float>(w), static_cast<float>(h)},
+                                   {0, 0, static_cast<float>(w), static_cast<float>(h)},
+                                   {static_cast<float>(w), static_cast<float>(h), 0, 0}};
+        drawBlit(ctx, target, pipeline, view, params, {0, 0, static_cast<int>(w), static_cast<int>(h)}, false, false);
+    }
     ctx.stream().endEncoder();
     ctx.markDirty(kDirtyAll);
     return true;
