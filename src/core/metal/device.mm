@@ -1,5 +1,9 @@
 #include "core/metal/device.h"
+#include <algorithm>
 #include <TargetConditionals.h>
+#if !TARGET_OS_OSX
+#include <os/proc.h>
+#endif
 
 #include <cstdlib>
 #include <cstring>
@@ -9,6 +13,30 @@
 #include "core/util/log.h"
 
 namespace wmgl {
+
+
+namespace {
+
+// See DeviceCaps::videoMemoryBytes.
+uint64_t reportedVideoMemory(uint64_t workingSet) {
+    constexpr uint64_t kMiB = 1ull << 20, kGiB = 1ull << 30;
+    if (const char* v = std::getenv("WINEMETALGL_VIDEO_MEMORY_MB")) {
+        const long long mb = std::atoll(v);
+        if (mb > 0) return static_cast<uint64_t>(mb) * kMiB;
+    }
+#if TARGET_OS_OSX
+    const uint64_t ram = [NSProcessInfo processInfo].physicalMemory;
+    uint64_t bytes = std::min<uint64_t>({workingSet ? workingSet : ram, ram / 4, 8 * kGiB});
+    return std::max<uint64_t>(bytes, kGiB);
+#else
+    const uint64_t available = os_proc_available_memory();
+    uint64_t bytes = available ? available / 10 * 4 : workingSet / 4;
+    if (workingSet) bytes = std::min(bytes, workingSet);
+    return std::max<uint64_t>(bytes, 512 * kMiB);
+#endif
+}
+
+}  // namespace
 
 Device& Device::get() {
     static Device* device = new Device();
@@ -46,6 +74,7 @@ Device::Device() {
     }
     caps_.primitiveId = [device_ supportsFamily:MTLGPUFamilyApple7] || [device_ supportsFamily:MTLGPUFamilyMac2];
     caps_.workingSetBytes = device_.recommendedMaxWorkingSetSize;
+    caps_.videoMemoryBytes = reportedVideoMemory(caps_.workingSetBytes);
     for (uint32_t samples : {1u, 2u, 4u, 8u}) {
         caps_.sampleCountSupported[samples] = [device_ supportsTextureSampleCount:samples];
         if (caps_.sampleCountSupported[samples]) caps_.maxSamples = samples;

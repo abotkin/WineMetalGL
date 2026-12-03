@@ -33,6 +33,15 @@ struct DeviceCaps {
     uint32_t maxColorAttachments = 8;
     uint32_t maxSamples = 4;            // highest power of two supported for colour and depth
     uint64_t workingSetBytes = 0;       // recommendedMaxWorkingSetSize
+    // The video memory reported to applications (wmgl_video_memory_mb,
+    // GL_NVX_gpu_memory_info, GL_ATI_meminfo), which they size their texture
+    // budgets by. On unified memory the working set is most of RAM (110 GB on
+    // a 128 GB Mac), so a budget made from it never engages: macOS reports
+    // min(working set, RAM / 4, 8 GiB); iOS, whose apps get a fraction of RAM
+    // before the system ends them, 40% of os_proc_available_memory() when
+    // the device is made. At least 1 GiB (512 MiB on iOS).
+    // WINEMETALGL_VIDEO_MEMORY_MB overrides it.
+    uint64_t videoMemoryBytes = 0;
     bool sampleCountSupported[9] = {};  // index = sample count (1, 2, 4, 8)
 };
 

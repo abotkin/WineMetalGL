@@ -36,10 +36,18 @@ private:
         id<MTLBuffer> buffer;
         size_t used = 0;
         uint64_t lastSerial = 0;
+        uint64_t lastUseNanos = 0;  // when it last gave out memory
     };
+    // Releases chunks the GPU is done with that have gone unused for a while
+    // (WINEMETALGL_TRANSIENT_IDLE_MS, 2000), keeping the most recently used up
+    // to a floor: a burst of uploads (a game's or the Second Life viewer's
+    // loading, 532 MB there) otherwise kept its chunks for the life of the
+    // process. Checked at most every 250 ms, from allocate().
+    void trimIdle(uint64_t now);
     Queue& queue_;
     std::vector<Chunk> chunks_;
     size_t current_ = SIZE_MAX;
+    uint64_t lastTrimNanos_ = 0;
 };
 
 }  // namespace wmgl

@@ -44,8 +44,8 @@ std::string fileSafe(const char* text) {
 }
 
 // The render pipelines of a program, compiled, in a Metal binary archive on
-// disk: ~/Library/Caches/WineMetalGL/pipelines (WINEMETALGL_PIPELINE_CACHE
-// names another directory; 0 turns it off), one file per program,
+// disk, when WINEMETALGL_PIPELINE_CACHE asks for one (1:
+// ~/Library/Caches/WineMetalGL/pipelines, or a directory), one file per program,
 // WineMetalGL build, GPU and macOS build (a compiled pipeline is only valid
 // for those). A pipeline the archive has is created without compiling.
 //
@@ -104,10 +104,16 @@ private:
         // assertion: "Target device architecture is nil").
         return;
 #endif
+        // Opt-in (WINEMETALGL_PIPELINE_CACHE=1 for the default directory, or
+        // a directory): opening a binary archive makes Metal build an
+        // in-memory description of its pipelines that is never given back,
+        // and its size follows the archive's contents, not its file: 150 MB
+        // for some 5 MB archives, 2.5 GB for the Second Life viewer's 14.5 MB
+        // one (docs/building.md). The cache only saves pipeline compiles.
         const char* v = std::getenv("WINEMETALGL_PIPELINE_CACHE");
-        if (v && !std::strcmp(v, "0")) return;
+        if (!v || !*v || !std::strcmp(v, "0")) return;
         std::string dir;
-        if (v && *v) dir = v;
+        if (std::strcmp(v, "1") != 0) dir = v;
         else if (const char* home = std::getenv("HOME")) dir = std::string(home) + "/Library/Caches/WineMetalGL/pipelines";
         else return;
         for (size_t at = 1; at <= dir.size(); ++at)

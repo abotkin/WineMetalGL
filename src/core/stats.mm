@@ -1,3 +1,4 @@
+#include "core/metal/transient.h"
 #include "core/stats.h"
 
 #include "core/metal/device.h"
@@ -174,6 +175,8 @@ bool counter(const char* name, uint64_t& value) {
     // Not a frame counter: the bytes the Metal device has allocated (all of
     // the process's buffers, textures and heaps), for leak checks.
     if (n == "deviceAllocatedBytes") return value = Device::get().mtl().currentAllocatedSize, true;
+    // The bytes of all contexts' transient chunks (TransientAllocator).
+    if (n == "transientChunkBytes") return value = TransientAllocator::totalBytes().load(), true;
     for (const auto& [field, member] : fields)
         if (n == field) return value = f.*member, true;
     for (int i = 0; i < 8; ++i)

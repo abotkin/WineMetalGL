@@ -719,11 +719,11 @@ bool getState(Context& ctx, GLenum pname, Value& out) {
     }
     // GL_NVX_gpu_memory_info / GL_ATI_meminfo (reportedMemoryKiB).
     const auto freeMemory = [] {
-        const uint64_t workingSet = Device::get().caps().workingSetBytes;
-        return reportedMemoryKiB(workingSet - std::min<uint64_t>(workingSet, Device::get().mtl().currentAllocatedSize));
+        const uint64_t total = Device::get().caps().videoMemoryBytes;
+        return reportedMemoryKiB(total - std::min<uint64_t>(total, Device::get().mtl().currentAllocatedSize));
     };
     if (pname >= GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX && pname <= GL_GPU_MEMORY_INFO_EVICTED_MEMORY_NVX) {
-        const int64_t total = reportedMemoryKiB(Device::get().caps().workingSetBytes);
+        const int64_t total = reportedMemoryKiB(Device::get().caps().videoMemoryBytes);
         const int64_t free = freeMemory();
         switch (pname) {
         case GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX: case GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX: out = ints({total}); break;

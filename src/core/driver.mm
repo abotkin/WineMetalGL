@@ -447,7 +447,7 @@ WMGL_EXPORT void wmgl_version(int* major, int* minor, int* patch) {
 }
 
 WMGL_EXPORT unsigned int wmgl_video_memory_mb(void) {
-    return static_cast<unsigned>(Device::get().caps().workingSetBytes >> 20);
+    return static_cast<unsigned>(Device::get().caps().videoMemoryBytes >> 20);
 }
 
 WMGL_EXPORT void wmgl_max_versions(int* coreMajor, int* coreMinor, int* compatMajor, int* compatMinor) {
